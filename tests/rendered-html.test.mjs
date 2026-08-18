@@ -48,3 +48,16 @@ test("keeps Botsea independent from the Pixel Optimus mint website", async () =>
   assert.match(source, /More BOT Chain collections are surfacing/);
   assert.doesNotMatch(source, /MINT 1|Free mint|mintNft/);
 });
+
+test("defaults to the system color scheme and remembers manual theme choices", async () => {
+  const [layout, source, styles] = await Promise.all([
+    readFile(new URL("../app/layout.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/Botsea.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(layout, /botsea-theme/);
+  assert.match(source, /type Theme = "system" \| "dark" \| "light"/);
+  assert.match(source, /localStorage\.setItem\("botsea-theme"/);
+  assert.match(styles, /prefers-color-scheme:dark/);
+  assert.match(styles, /data-theme="dark"/);
+});

@@ -53,6 +53,7 @@ type Item = { id: number; owner: string; image: string; name: string; status: st
 type Offer = { offerer: string; amount: bigint; expiresAt: number; nonce: bigint };
 type Activity = { type: "LIST" | "CANCEL" | "SALE" | "OFFER" | "OFFER CANCEL" | "OFFER ACCEPT"; tokenId: number; actor: string; price?: bigint; timestamp: number; block: number; tx: string };
 type View = "home" | "collection" | "activity" | "portfolio";
+type Theme = "system" | "dark" | "light";
 
 declare global { interface Window { ethereum?: Provider } }
 
@@ -135,6 +136,15 @@ export function Botsea() {
   const [offerInput, setOfferInput] = useState("0.01");
   const [offerDays, setOfferDays] = useState("7");
   const [approved, setApproved] = useState(false);
+  const [theme, setTheme] = useState<Theme>("system");
+
+  const applyTheme = (next: Theme) => {
+    setTheme(next);
+    if (next === "system") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.dataset.theme = next;
+    window.localStorage.setItem("botsea-theme", next);
+  };
+  const cycleTheme = () => applyTheme(theme === "system" ? "dark" : theme === "dark" ? "light" : "system");
 
   const navigate = (next: View) => { setView(next); window.history.pushState(null, "", `#${next}`); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
@@ -211,6 +221,13 @@ export function Botsea() {
   };
 
   useEffect(() => { const frame = window.requestAnimationFrame(() => void loadMarket()); return () => window.cancelAnimationFrame(frame); }, []);
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const saved = window.localStorage.getItem("botsea-theme");
+      setTheme(saved === "dark" || saved === "light" ? saved : "system");
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
   useEffect(() => {
     const provider = window.ethereum; if (!provider?.on) return;
     const accounts = (...args: unknown[]) => { const next = (args[0] as string[])?.[0] ?? ""; setAccount(next); if (next) void readApproval(next); else setApproved(false); };
@@ -298,6 +315,7 @@ export function Botsea() {
       <button className="brand" onClick={() => navigate("home")} aria-label="Botsea home"><i>BS</i><b>botsea</b></button>
       <nav><button className={view === "collection" ? "active" : ""} onClick={() => navigate("collection")}>Explore</button><button className={view === "activity" ? "active" : ""} onClick={() => navigate("activity")}>Activity</button><button onClick={() => navigate("home")}>Stats</button></nav>
       <label className="search"><span>⌕</span><input value={search} onChange={event => setSearch(event.target.value)} onFocus={() => view === "home" && navigate("collection")} placeholder="Search collections and items" /></label>
+      <button className="themeToggle" onClick={cycleTheme} aria-label={`Theme: ${theme}. Change theme`} title={`Theme: ${theme}`}><span aria-hidden="true">{theme === "dark" ? "☾" : theme === "light" ? "☀" : "◐"}</span><b>{theme}</b></button>
       <a className="chainPill" href={`${CHAIN.explorer}/address/${MARKETPLACE}`} target="_blank" rel="noreferrer"><span />BOT Chain</a>
       {account ? <button className="walletButton connected" onClick={() => navigate("portfolio")}>{short(account)}</button> : <button className="walletButton" onClick={connect}>Connect</button>}
     </header>
