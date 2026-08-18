@@ -61,3 +61,13 @@ test("defaults to the system color scheme and remembers manual theme choices", a
   assert.match(styles, /prefers-color-scheme:dark/);
   assert.match(styles, /data-theme="dark"/);
 });
+
+test("provides a guarded batch listing queue for owned unlisted NFTs", async () => {
+  const source = await readFile(new URL("../app/Botsea.tsx", import.meta.url), "utf8");
+  assert.match(source, /BATCH LISTING/);
+  assert.match(source, /Batch listing · approve this collection once/);
+  assert.match(source, /current\.length < 20/);
+  assert.match(source, /SELECTORS\.createListing/);
+  assert.match(source, /Minimum listing is 0\.01 BOT/);
+  assert.match(source, /await waitForReceipt\(hash\)/);
+});

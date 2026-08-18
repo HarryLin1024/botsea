@@ -137,6 +137,10 @@ export function Botsea() {
   const [offerDays, setOfferDays] = useState("7");
   const [approved, setApproved] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchIds, setBatchIds] = useState<number[]>([]);
+  const [batchPrice, setBatchPrice] = useState("0.02");
+  const [batchRunning, setBatchRunning] = useState(false);
 
   const applyTheme = (next: Theme) => {
     setTheme(next);
@@ -259,6 +263,39 @@ export function Botsea() {
     const hash = await window.ethereum!.request({ method: "eth_sendTransaction", params: [{ from: sender, to: COLLECTION.address, data, value: "0x0" }] }) as string;
     setTx(hash); await waitForReceipt(hash); setApproved(true); setStatus("Collection trading enabled");
   };
+  const batchList = async () => {
+    if (batchRunning) return;
+    const selected = items.filter(item => batchIds.includes(item.id) && account && item.owner.toLowerCase() === account.toLowerCase() && !item.listing);
+    try {
+      const price = parseBot(batchPrice);
+      if (price < 10n ** 16n) throw new Error("Minimum listing is 0.01 BOT");
+      if (!selected.length) throw new Error("Select at least one unlisted NFT");
+      setBatchRunning(true); setTx("");
+      await switchChain();
+      const accounts = await window.ethereum!.request({ method: "eth_requestAccounts" }) as string[];
+      const sender = accounts[0];
+      if (!sender) throw new Error("Connect wallet first");
+      setAccount(sender);
+      if (!(await readApproval(sender))) {
+        setStatus("Batch listing · approve this collection once");
+        const approvalHash = await window.ethereum!.request({ method: "eth_sendTransaction", params: [{ from: sender, to: COLLECTION.address, data: `${SELECTORS.setApprovalForAll}${addressWord(MARKETPLACE)}${word(1)}`, value: "0x0" }] }) as string;
+        setTx(approvalHash); await waitForReceipt(approvalHash); setApproved(true);
+      }
+      let completed = 0;
+      for (const item of selected) {
+        setStatus(`Batch listing · confirm ${completed + 1}/${selected.length} · ${item.name}`);
+        const data = `${SELECTORS.createListing}${addressWord(COLLECTION.address)}${word(item.id)}${addressWord(ZERO)}${word(price)}${word(0)}`;
+        const hash = await window.ethereum!.request({ method: "eth_sendTransaction", params: [{ from: sender, to: MARKETPLACE, data, value: "0x0" }] }) as string;
+        setTx(hash); await waitForReceipt(hash); completed += 1;
+        setBatchIds(current => current.filter(id => id !== item.id));
+      }
+      setStatus(`${completed} NFTs listed successfully at ${formatBot(price)} BOT each`);
+      setBatchMode(false); await loadMarket();
+    } catch (error) {
+      setStatus(`Batch listing paused · ${error instanceof Error ? error.message : "Transaction cancelled"}`);
+      await loadMarket();
+    } finally { setBatchRunning(false); }
+  };
   const listItem = async (item: Item) => {
     try {
       const price = parseBot(priceInput); if (price < 10n ** 16n) throw new Error("Minimum listing is 0.01 BOT"); if (!approved && !(await readApproval(account))) throw new Error("Enable collection trading first");
@@ -345,7 +382,7 @@ export function Botsea() {
 
     {view === "activity" && <section className="genericPage shell"><div className="pageTitle"><span>BOTSEA SIGNAL FEED</span><h1>Market activity</h1><p>Every listing, sale and collection offer—confirmed on BOT Chain.</p></div><div className="activityStats"><div><span>Volume</span><b>{formatBot(volume)} BOT</b></div><div><span>Sales</span><b>{sales.length}</b></div><div><span>Listings</span><b>{listed.length}</b></div><div><span>Offers</span><b>{offers.length}</b></div></div>{activityTable}</section>}
 
-    {view === "portfolio" && <section className="genericPage shell"><div className="portfolioHead"><div className="avatar">{account ? account.slice(2, 4).toUpperCase() : "BS"}</div><div><span>BOT CHAIN WALLET</span><h1>{account ? short(account) : "Wallet offline"}</h1><a href={account ? `${CHAIN.explorer}/address/${account}` : "#"} target="_blank" rel="noreferrer">View on explorer ↗</a></div>{!account && <button onClick={connect}>Connect wallet</button>}</div><div className="portfolioTabs"><button className="active">Collected <b>{ownItems.length}</b></button><button>Listings <b>{ownItems.filter(item => item.listing).length}</b></button><button>Offers <b>{ownOffer ? 1 : 0}</b></button></div><div className="itemGrid portfolioGrid">{ownItems.map(item => <article key={item.id}><button className="itemVisual" onClick={() => { setSelectedItem(item); setPriceInput(item.listing ? formatBot(item.listing.price) : "0.01"); }}><img src={item.image} alt={item.name} /><span>{item.status}</span></button><div className="itemInfo"><small>PIXEL OPTIMUS</small><b>#{item.id}</b><strong>{item.listing ? `${formatBot(item.listing.price)} BOT` : "Not listed"}</strong></div></article>)}</div>{account && !ownItems.length && <div className="emptyState"><b>No Botsea NFTs found</b><span>This wallet does not hold an indexed collection yet.</span></div>}</section>}
+    {view === "portfolio" && <section className="genericPage shell"><div className="portfolioHead"><div className="avatar">{account ? account.slice(2, 4).toUpperCase() : "BS"}</div><div><span>BOT CHAIN WALLET</span><h1>{account ? short(account) : "Wallet offline"}</h1><a href={account ? `${CHAIN.explorer}/address/${account}` : "#"} target="_blank" rel="noreferrer">View on explorer ↗</a></div>{account ? <button className={batchMode ? "batchActive" : ""} onClick={() => { setBatchMode(current => !current); setBatchIds([]); }}>{batchMode ? "Exit batch mode" : "Batch list"}</button> : <button onClick={connect}>Connect wallet</button>}</div><div className="portfolioTabs"><button className="active">Collected <b>{ownItems.length}</b></button><button>Listings <b>{ownItems.filter(item => item.listing).length}</b></button><button>Offers <b>{ownOffer ? 1 : 0}</b></button></div>{batchMode && <div className="batchListingBar"><div><span>BATCH LISTING</span><b>{batchIds.length} selected</b><small>Choose up to 20 unlisted NFTs. One collection approval, then one wallet confirmation per listing.</small></div><button className="batchTextButton" onClick={() => setBatchIds(ownItems.filter(item => !item.listing).slice(0, 20).map(item => item.id))}>Select all</button><button className="batchTextButton" onClick={() => setBatchIds([])}>Clear</button><label><input value={batchPrice} onChange={event => setBatchPrice(event.target.value)} inputMode="decimal" aria-label="Batch listing price in BOT" /><b>BOT each</b></label><button className="primary" disabled={!batchIds.length || batchRunning} onClick={batchList}>{batchRunning ? "Processing…" : `List ${batchIds.length || "selected"}`}</button></div>}<div className="itemGrid portfolioGrid">{ownItems.map(item => { const selectable = batchMode && !item.listing; const selected = batchIds.includes(item.id); return <article key={item.id} className={selected ? "batchSelected" : ""}>{selectable && <button className="batchSelect" aria-label={`${selected ? "Remove" : "Add"} ${item.name} ${selected ? "from" : "to"} batch listing`} aria-pressed={selected} onClick={() => setBatchIds(current => current.includes(item.id) ? current.filter(id => id !== item.id) : current.length < 20 ? [...current, item.id] : current)}>{selected ? "✓" : "+"}</button>}<button className="itemVisual" onClick={() => selectable ? setBatchIds(current => current.includes(item.id) ? current.filter(id => id !== item.id) : current.length < 20 ? [...current, item.id] : current) : (setSelectedItem(item), setPriceInput(item.listing ? formatBot(item.listing.price) : "0.01"))}><img src={item.image} alt={item.name} /><span>{item.status}</span></button><div className="itemInfo"><small>PIXEL OPTIMUS</small><b>#{item.id}</b><strong>{item.listing ? `${formatBot(item.listing.price)} BOT` : "Not listed"}</strong></div></article>; })}</div>{account && !ownItems.length && <div className="emptyState"><b>No Botsea NFTs found</b><span>This wallet does not hold an indexed collection yet.</span></div>}</section>}
 
     {selectedItem && <div className="modalBackdrop" onMouseDown={event => event.target === event.currentTarget && setSelectedItem(null)}><section className="itemModal"><button className="modalClose" onClick={() => setSelectedItem(null)}>×</button><div className="modalMedia"><img src={selectedItem.image} alt={selectedItem.name} /><span>{selectedItem.status}</span></div><div className="modalBody"><small>PIXEL OPTIMUS · BOT CHAIN</small><h2>{selectedItem.name}</h2><div className="ownership"><span>Owned by</span><a href={`${CHAIN.explorer}/address/${selectedItem.owner}`} target="_blank" rel="noreferrer">{short(selectedItem.owner)} ↗</a></div>{selectedItem.listing && <div className="saleBox"><span>Current price</span><b>{formatBot(selectedItem.listing.price)} BOT</b><small>Creator royalty is settled automatically.</small></div>}{account && selectedItem.owner.toLowerCase() === account.toLowerCase() ? <div className="ownerActions">{!approved && <button className="primary full" onClick={setApproval}>Enable collection trading</button>}<label><span>{selectedItem.listing ? "New price" : "List price"}</span><div><input value={priceInput} onChange={event => setPriceInput(event.target.value)} inputMode="decimal" /><b>BOT</b></div></label><button className="primary full" onClick={() => listItem(selectedItem)}>{selectedItem.listing ? "Update listing" : "List for sale"}</button>{selectedItem.listing && <button className="secondary full" onClick={() => cancelListing(selectedItem)}>Cancel listing</button>}{offers.filter(offer => offer.offerer.toLowerCase() !== account.toLowerCase()).slice(0, 3).map(offer => <button className="offerAccept" key={offer.offerer} onClick={() => acceptOffer(offer, selectedItem)}>Accept {formatBot(offer.amount)} BOT offer <span>{short(offer.offerer)}</span></button>)}</div> : selectedItem.listing ? <button className="primary full buyButton" onClick={() => buyItem(selectedItem)}>Buy now · {formatBot(selectedItem.listing.price)} BOT</button> : <button className="primary full" onClick={createOffer}>Make collection offer</button>}<div className="detailRows"><div><span>Contract</span><a href={`${CHAIN.explorer}/token/${COLLECTION.address}/instance/${selectedItem.id}`} target="_blank" rel="noreferrer">{short(COLLECTION.address)} ↗</a></div><div><span>Token ID</span><b>{selectedItem.id}</b></div><div><span>Standard</span><b>ERC-721</b></div><div><span>Chain</span><b>BOT Chain</b></div></div></div></section></div>}
 
